@@ -2,7 +2,7 @@
 // and the make.fun dossier to the grader output directory. Deterministic:
 // two runs over the same repository write byte-identical output.
 
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
@@ -30,6 +30,7 @@ function requireDirectory(name: string): string {
 
 function copyTree(from: string, to: string): number {
   mkdirSync(to, { recursive: true });
+  chmodSync(to, 0o755);
   let files = 0;
   for (const entry of readdirSync(from, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     if (entry.name.startsWith('.')) continue;
@@ -38,6 +39,7 @@ function copyTree(from: string, to: string): number {
     if (entry.isDirectory()) files += copyTree(source, target);
     else if (entry.isFile()) {
       cpSync(source, target);
+      chmodSync(target, 0o644);
       files++;
     }
   }
@@ -50,12 +52,17 @@ function main(): void {
   if (!existsSync(join(gameDir, 'index.html'))) {
     throw new Error('game/index.html is missing');
   }
-  rmSync(outputDir, { recursive: true, force: true });
+  // The grader's /output is a mount point this program may not remove,
+  // rename or chmod: clear only the entries inside it.
   mkdirSync(outputDir, { recursive: true });
+  for (const entry of readdirSync(outputDir)) {
+    rmSync(join(outputDir, entry), { recursive: true, force: true });
+  }
   const gameFiles = copyTree(gameDir, join(outputDir, 'game'));
   const shotFiles = copyTree(shotsDir, join(outputDir, 'screenshots'));
   const dossier = buildDossier(outputDir, CAPS);
   writeFileSync(join(outputDir, 'dossier.json'), dossier);
+  chmodSync(join(outputDir, 'dossier.json'), 0o644);
   console.log(`Lantern Vale Curling: ${gameFiles} game files, ${shotFiles} screenshots, dossier ${dossier.length} bytes -> ${outputDir}`);
 }
 
